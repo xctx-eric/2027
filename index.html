@@ -8,7 +8,7 @@
 <!-- 版本自检：发现线上 version.txt 与本地 BUILD 不一致，就带新参数静默重载一次（只在开屏阶段，且同一会话只重载一次） -->
 <script>
 (function () {
-  var BUILD = "20261231-2155";
+  var BUILD = "20261231-2220";
   try {
     var KEY = "__xv";
     if (!window.fetch || sessionStorage.getItem(KEY) === BUILD) { return; }
@@ -1300,12 +1300,13 @@
   /* ===== 背景音乐：《相亲相爱》（金婷婷 / 阿云嘎，专辑《爱从春天开始》） ===== */
   /* 音频已以 base64 内嵌在页面里，换机器也能直接播；后面的在线源只是兜底 */
   function bgmSources() {
-    return [
-      (window.__BGM_SRC || 'bgm.mp3'),
-      'bgm.mp3',
-      'https://music.163.com/song/media/outer/url?id=2114127834.mp3',
-      'https://music.163.com/song/media/outer/url?id=2124382079.mp3'
-    ];
+    /* 优先用同目录的 bgm.mp3：浏览器可以边下边播，点一下就有声；
+       X5 内核播放几 MB 的 data URI 经常失败并回退到在线源（那一版录音是从 0:00 起，前奏很长），
+       所以真正的兜底才用内嵌 base64，且不再挂任何第三方音源。 */
+    var list = ['bgm.mp3'];
+    if (window.__BGM_SRC) { list.push(window.__BGM_SRC); }
+    if (list.length === 1) { list.push('bgm.mp3'); }
+    return list;
   }
   var bgmIndex = 0;
   var bgmAudio = null;
