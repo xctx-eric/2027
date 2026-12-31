@@ -8,7 +8,7 @@
 <!-- 版本自检：发现线上 version.txt 与本地 BUILD 不一致，就带新参数静默重载一次（只在开屏阶段，且同一会话只重载一次） -->
 <script>
 (function () {
-  var BUILD = "20261231-2245";
+  var BUILD = "20261231-2155";
   try {
     var KEY = "__xv";
     if (!window.fetch || sessionStorage.getItem(KEY) === BUILD) { return; }
@@ -44,7 +44,7 @@
 
   /* 安卓 WebView 会按系统字号自动放大文字（font boosting），导致排版偏移／字号忽大忽小，这里禁用 */
   html {
-    -webkit-text-size-adjust: 100%;
+    -webkit-text-size-adjust: none;
     -moz-text-size-adjust: 100%;
     -ms-text-size-adjust: 100%;
     text-size-adjust: 100%;
@@ -138,6 +138,7 @@
     display: grid;
     width: 100%;
     justify-items: center;
+    opacity: 0;
     gap: clamp(26px, 5.6vh, 88px);
     transform: translateY(-4vh);
     max-width: 720px;
@@ -226,6 +227,8 @@
       0 3px 8px rgba(10, 2, 24, 0.3);
     isolation: isolate;
     overflow: hidden;
+    max-width: 90vw;
+    white-space: nowrap;
   }
 
   /* 玻璃边缘的折射亮边 */
@@ -528,6 +531,7 @@
     CAM = R * 8.4;
 
     buildStars();
+    buildSplashCache();
     buildHeart();
     buildRain();
     buildSea();
@@ -1148,6 +1152,102 @@
     ctx.globalCompositeOperation = 'source-over';
   }
 
+  /* ===== 开屏文字：用 canvas 画 =====
+     安卓 WebView（微信 X5 / TBS 内核）会对 DOM 文字做自动缩放与行内重排，
+     字号忽大忽小、整块文字还会偏左；canvas 不受 text-size-adjust / 字体自动放大影响，
+     坐标即所见。发光部分预渲染成一张图，每帧只 drawImage，手机上也不掉帧。 */
+  var FONT_STACK = '"PingFang SC","HarmonyOS Sans SC","Hiragino Sans GB","Noto Sans SC","Microsoft YaHei",system-ui,-apple-system,sans-serif';
+  var SPLASH_TITLE = '点击奔赴跨年浪漫';
+  var SPLASH_SUB = '轻触屏幕开始查看';
+  var splashCache = null;
+
+  function splashMetrics() {
+    var ts = Math.min(Math.max(W * 0.064, 22.5), 64);
+    var ss = Math.min(Math.max(ts * 0.60, 12), 34);
+    var air = Math.min(Math.max(H * 0.052, 24), 92);
+    return { ts: ts, ss: ss, air: air };
+  }
+
+  function buildSplashCache() {
+    var m = splashMetrics();
+    var ts = m.ts;
+    var ss = m.ss;
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    var probe = document.createElement('canvas').getContext('2d');
+    probe.font = '500 ' + ts.toFixed(2) + 'px ' + FONT_STACK;
+    var tw = probe.measureText(SPLASH_TITLE).width;
+    probe.font = '300 ' + ss.toFixed(2) + 'px ' + FONT_STACK;
+    var subW = [];
+    var sw = 0;
+    var i;
+    for (i = 0; i < SPLASH_SUB.length; i++) {
+      var gw = probe.measureText(SPLASH_SUB[i]).width;
+      subW.push(gw);
+      sw += gw + ss * 0.34;
+    }
+    sw -= ss * 0.34;
+
+    var padX = ts * 1.35;
+    var padY = ts * 1.45;
+    var yTitle = padY + ts * 0.50;
+    var ySub = yTitle + ts * 0.49 + m.air + ss * 0.49;
+    var w = Math.ceil(Math.max(tw, sw) + padX * 2);
+    var h = Math.ceil(ySub + ss * 0.55 + padY);
+
+    var cv = document.createElement('canvas');
+    cv.width = Math.ceil(w * dpr);
+    cv.height = Math.ceil(h * dpr);
+    var c = cv.getContext('2d');
+    c.scale(dpr, dpr);
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.globalCompositeOperation = 'lighter';
+
+    var cx = w / 2;
+    c.font = '500 ' + ts.toFixed(2) + 'px ' + FONT_STACK;
+    c.fillStyle = 'rgba(246, 237, 255, 0.95)';
+    c.shadowColor = 'rgba(206, 96, 240, 0.55)';
+    c.shadowBlur = ts * 1.95;
+    c.fillText(SPLASH_TITLE, cx, yTitle);
+    c.shadowColor = 'rgba(242, 158, 255, 0.62)';
+    c.shadowBlur = ts * 0.78;
+    c.fillText(SPLASH_TITLE, cx, yTitle);
+    c.shadowColor = 'rgba(255, 236, 254, 0.72)';
+    c.shadowBlur = ts * 0.16;
+    c.fillText(SPLASH_TITLE, cx, yTitle);
+
+    c.font = '300 ' + ss.toFixed(2) + 'px ' + FONT_STACK;
+    c.fillStyle = 'rgba(215, 202, 232, 0.88)';
+    c.shadowColor = 'rgba(222, 178, 255, 0.34)';
+    c.shadowBlur = ss * 1.05;
+    var x = cx - sw / 2;
+    for (i = 0; i < SPLASH_SUB.length; i++) {
+      c.fillText(SPLASH_SUB[i], x + subW[i] / 2, ySub);
+      x += subW[i] + ss * 0.34;
+    }
+
+    /* 这一对文字的视觉中心，画的时候用它对齐屏幕中线 */
+    splashCache = { src: cv, w: w, h: h, mid: (yTitle + ySub) / 2 };
+  }
+
+  function drawSplashTitle(nowTime) {
+    if (!splashCache) { return; }
+    var alpha = started ? Math.max(0, 1 - (nowTime - startedAt) / 620) : 1;
+    if (alpha <= 0.002) { return; }
+
+    var t = (nowTime - T0) / 1000;
+    var breath = reduceMotion.matches ? 0.5 : (0.5 - 0.5 * Math.cos(t * (Math.PI * 2 / 5.6)));
+    var cx = W / 2;
+    var cy = H * 0.5 - H * 0.04;
+
+    ctx.save();
+    ctx.globalAlpha = alpha * (0.90 + 0.10 * breath);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.drawImage(splashCache.src, cx - splashCache.w / 2, cy - splashCache.mid, splashCache.w, splashCache.h);
+    ctx.restore();
+  }
+
   /* ===== 主循环 ===== */
   var last = 0;
 
@@ -1166,6 +1266,7 @@
     } else {
       drawScene(time, nowTime);
     }
+    drawSplashTitle(nowTime);
     drawBursts(dt);
 
     window.requestAnimationFrame(frame);
